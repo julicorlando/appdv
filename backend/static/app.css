@@ -103,3 +103,13 @@ button,.primary,.secondary,.danger,.ghost{font-family:inherit;font-size:13px;fon
 .nav-links{flex-wrap:wrap;justify-content:flex-end}.nav-links a,.nav-links button{white-space:nowrap}
 .helptext,.form-grid label .helptext{font-size:12px;font-weight:400;color:var(--muted)}
 .side-user-text{flex:1 1 120px}.side-user-actions{flex:1 1 100%;display:flex;gap:6px;border-top:1px solid #ffffff14;padding-top:6px}
+
+#camera-barras-video video {
+  display: block;
+  width: 100%;
+  max-height: 45vh;
+  background: #161b18;
+  object-fit: contain;
+  border-radius: 8px;
+  margin-bottom: 8px;
+}

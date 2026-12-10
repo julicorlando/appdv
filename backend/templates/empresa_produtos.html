@@ -13,7 +13,15 @@
     {{ form.codigo_barras.errors }}
     <label for="{{ form.codigo_barras.id_for_label }}">{{ form.codigo_barras.label }}</label>
     {{ form.codigo_barras }}
-    <span id="acoes-barras" hidden><button type="button" class="secondary" id="buscar-barras">Buscar produto</button></span>
+    <span id="acoes-barras" hidden>
+      <button type="button" class="secondary" id="buscar-barras">Buscar produto</button>
+      <button type="button" class="secondary" id="abrir-camera-barras" aria-controls="camera-barras" aria-expanded="false">Ler com a câmera</button>
+    </span>
+    <section id="camera-barras" aria-label="Leitor de código de barras" hidden>
+      <p class="hint">Aponte a câmera traseira para as barras da embalagem.</p>
+      <div id="camera-barras-video"></div>
+      <button type="button" class="secondary" id="fechar-camera-barras">Fechar câmera</button>
+    </section>
     <p class="hint" id="status-barras" role="status">Leia o código de barras ou digite e pressione Enter.</p>
     <a id="editar-produto-existente" hidden>Editar produto existente</a>
   </div>
@@ -31,4 +39,5 @@
 {% empty %}<tr><td colspan="6">Ainda não há produtos cadastrados.</td></tr>{% endfor %}
 </tbody></table></div></section>
 <script src="{% static 'cadastro_barras.js' %}" defer></script>
+<script src="{% static 'camera_barras.js' %}" defer></script>
 {% endblock %}
