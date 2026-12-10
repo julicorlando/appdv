@@ -201,7 +201,285 @@ def require_membership(request, empresa_id, papeis=None):
     return membro
 
 
-@login_…3496 tokens truncated….ENTRADA, quantidade=quantidade,
+@login_required
+def empresa_dashboard(request, empresa_id):
+    membro = require_membership(request, empresa_id)
+    if membro.papel == MembroEmpresa.Papel.CAIXA:
+        return redirect("caixa-web", empresa_id=empresa_id)
+    today = timezone.localdate()
+    vendas = Venda.objects.filter(
+        empresa=membro.empresa, estado=Venda.Estado.CONCLUIDA, realizada_em__date=today
+    )
+    vendas_mes = Venda.objects.filter(
+        empresa=membro.empresa, estado=Venda.Estado.CONCLUIDA,
+        realizada_em__year=today.year, realizada_em__month=today.month,
+    )
+    return render(request, "empresa_dashboard.html", {
+        "membro": membro, "empresa": membro.empresa,
+        "pedidos_confirmados": PedidoWeb.objects.filter(empresa=membro.empresa, estado=PedidoWeb.Estado.CONFIRMADO).count(),
+        "produtos_count": Produto.objects.filter(empresa=membro.empresa, ativo=True).count(),
+        "estoque_baixo": Produto.objects.filter(
+            empresa=membro.empresa, ativo=True, estoque_atual__lte=F("estoque_minimo")
+        ).count(),
+        "vendas_count": vendas.count(),
+        "faturamento_hoje": vendas.aggregate(total=Sum("total"))["total"] or Decimal("0.00"),
+        "vendas_mes_count": vendas_mes.count(),
+        "faturamento_mes": vendas_mes.aggregate(total=Sum("total"))["total"] or Decimal("0.00"),
+        "membros": MembroEmpresa.objects.filter(empresa=membro.empresa, ativo=True).select_related("usuario"),
+        "now": timezone.now(),
+    })
+
+
+@login_required
+def caixa_web(request, empresa_id):
+    from .models import Caixa, Transacao
+    membro = require_membership(request, empresa_id)
+    caixa = Caixa.objects.filter(
+        empresa=membro.empresa, operador=request.user,
+        dispositivo_id="web", estado=Caixa.Estado.ABERTO,
+    ).first()
+    return render(request, "caixa_web.html", {
+        "loja": membro.empresa, "caixa": caixa,
+        "meios": [(v,l) for v,l in Transacao.Meio.choices if v != "LOJA"],
+        "pix_configurado": bool(membro.empresa.mp_access_token),
+        "nfce_configurada": bool(membro.empresa.focus_token),
+    })
+
+
+@login_required
+def empresa_configuracao(request, empresa_id):
+    membro = require_membership(
+        request, empresa_id, (MembroEmpresa.Papel.ADMIN, MembroEmpresa.Papel.GERENTE)
+    )
+    form = EmpresaLogoForm(
+        request.POST or None, request.FILES or None, instance=membro.empresa
+    )
+    if membro.papel != MembroEmpresa.Papel.ADMIN:
+        for campo in list(form.fields):
+            if campo != "logo":
+                form.fields.pop(campo)
+    if request.method == "POST":
+        if form.is_valid():
+            anterior = Empresa.objects.filter(pk=membro.empresa.pk).values_list("mp_point_dispositivo", flat=True).first()
+            empresa = form.save()
+            messages.success(request, "Configurações da empresa atualizadas.")
+            if empresa.mp_point_dispositivo and empresa.mp_point_dispositivo != anterior:
+                from . import point_mp
+                try:
+                    point_mp.ativar_modo_pdv(empresa)
+                    messages.info(request, "Maquininha vinculada. Se ela estava em outro modo, reinicie-a para entrar no modo PDV.")
+                except ValidationError as exc:
+                    messages.warning(request, mensagem_erro(exc))
+            return redirect("empresa-configuracao", empresa_id=empresa_id)
+        messages.error(request, "Confira os campos da configuração.")
+    logo_preview = ""
+    if membro.empresa.logo:
+        with membro.empresa.logo.open("rb") as arquivo:
+            encoded = base64.b64encode(arquivo.read()).decode("ascii")
+        media_type = mimetypes.guess_type(membro.empresa.logo.name)[0] or "image/png"
+        logo_preview = f"data:{media_type};base64,{encoded}"
+    maquininhas = None
+    if request.GET.get("maquininhas") and membro.papel == MembroEmpresa.Papel.ADMIN:
+        from . import point_mp
+        try:
+            maquininhas = point_mp.dispositivos(membro.empresa)
+        except ValidationError as exc:
+            messages.error(request, mensagem_erro(exc))
+    return render(request, "empresa_configuracao.html", {
+        "membro": membro, "empresa": membro.empresa, "form": form,
+        "logo_preview": logo_preview, "maquininhas": maquininhas,
+    })
+
+
+@login_required
+def empresa_baixa_perda(request, empresa_id, produto_id):
+    membro = require_membership(
+        request, empresa_id, (MembroEmpresa.Papel.ADMIN, MembroEmpresa.Papel.GERENTE)
+    )
+    if request.method != "POST":
+        return HttpResponseNotAllowed(["POST"])
+    try:
+        quantidade = Decimal(str(request.POST.get("quantidade", "")).replace(",", "."))
+        motivo = request.POST.get("motivo", "").strip()
+        if not quantidade.is_finite() or quantidade <= 0 or not motivo:
+            raise ValueError("Informe quantidade e motivo.")
+        with transaction.atomic():
+            produto = get_object_or_404(
+                Produto.objects.select_for_update(), pk=produto_id, empresa=membro.empresa
+            )
+            if ItemContagem.objects.filter(
+                contagem__empresa=membro.empresa,
+                contagem__estado=InventarioContagem.Estado.ABERTO,
+                produto=produto,
+            ).exists():
+                raise ValueError("Produto em inventário aberto; aguarde a conclusão.")
+            if quantidade > produto.estoque_atual:
+                raise ValueError("A perda informada excede o saldo disponível.")
+            from .management_services import consumir_locais
+            consumir_locais(produto, quantidade)
+            produto.estoque_atual -= quantidade
+            produto.save(update_fields=("estoque_atual", "atualizado_em"))
+            MovimentacaoEstoque.objects.create(
+                empresa=membro.empresa, produto=produto,
+                tipo=MovimentacaoEstoque.Tipo.PERDA, quantidade=-quantidade,
+                referencia=("Perda: " + motivo)[:120], operador=request.user,
+            )
+        messages.success(request, f"Baixa de perda registrada para {produto.nome}.")
+    except Exception as exc:
+        messages.error(request, f"Não foi possível registrar a perda: {exc}")
+    return redirect("empresa-produtos", empresa_id=empresa_id)
+
+
+@login_required
+def empresa_produtos(request, empresa_id):
+    membro = require_membership(
+        request, empresa_id, (MembroEmpresa.Papel.ADMIN, MembroEmpresa.Papel.GERENTE)
+    )
+    form = ProdutoForm(request.POST or None, empresa=membro.empresa)
+    if request.method == "POST" and form.is_valid():
+        produto = form.save(commit=False)
+        produto.empresa = membro.empresa
+        produto.save()
+        messages.success(request, "Produto cadastrado.")
+        return redirect("empresa-produtos", empresa_id=empresa_id)
+    return render(request, "empresa_produtos.html", {
+        "membro": membro, "empresa": membro.empresa, "form": form,
+        "produtos": Produto.objects.filter(empresa=membro.empresa).select_related("categoria").order_by("-ativo", "nome"),
+        "demo_ativos": Produto.objects.filter(empresa=membro.empresa, codigo__startswith="DEMO-", ativo=True).count(),
+    })
+
+
+@login_required
+@require_GET
+def empresa_produto_consultar_barras(request, empresa_id):
+    membro = require_membership(
+        request, empresa_id, (MembroEmpresa.Papel.ADMIN, MembroEmpresa.Papel.GERENTE)
+    )
+    codigo = request.GET.get("codigo", "").strip()
+    if not codigo or len(codigo) > 50:
+        return JsonResponse({"mensagem": "Informe um código de barras."}, status=400)
+    existente = Produto.objects.filter(empresa=membro.empresa, codigo_barras=codigo).order_by("-ativo", "pk").first()
+    if existente:
+        return JsonResponse({
+            "mensagem": "Este código de barras já está no catálogo da empresa.",
+            "editar_url": reverse("empresa-produto-editar", args=(empresa_id, existente.pk)),
+        })
+    if not gtin_valido(codigo):
+        return JsonResponse({"mensagem": "Código fora do padrão GTIN. Você pode preencher o cadastro manualmente."})
+    if len(codigo) == 13 and codigo.startswith("2"):
+        return JsonResponse({"mensagem": "Código de uso interno. Você pode preencher o cadastro manualmente."})
+
+    try:
+        dados = consultar_catalogo(codigo)
+    except CatalogoIndisponivel:
+        return JsonResponse({"mensagem": "Catálogo indisponível. Tente novamente ou preencha o cadastro manualmente."}, status=503)
+    if not dados:
+        return JsonResponse({"mensagem": "Produto ausente no catálogo público. Preencha o cadastro manualmente."})
+
+    campos = {"nome": dados["nome"]} if dados["nome"] else {}
+    if not Produto.objects.filter(empresa=membro.empresa, codigo=codigo).exists():
+        campos["codigo"] = codigo
+    categorias = {
+        slugify(nome): pk for pk, nome in Categoria.objects.filter(
+            empresa=membro.empresa, ativa=True
+        ).order_by("-pk").values_list("pk", "nome")
+    }
+    for nome in reversed(dados["categorias"]):
+        if nome in categorias:
+            campos["categoria"] = categorias[nome]
+            break
+    return JsonResponse({"campos": campos})
+
+
+@login_required
+def empresa_autorizacao(request, empresa_id):
+    membro = require_membership(
+        request, empresa_id, (MembroEmpresa.Papel.ADMIN, MembroEmpresa.Papel.GERENTE)
+    )
+    token_texto = None
+    if request.method == "POST":
+        acao = request.POST.get("acao")
+        if acao not in TokenAutorizacao.Acao.values:
+            messages.error(request, "Selecione uma operação válida.")
+        else:
+            raw_venda = request.POST.get("venda", "").strip()
+            if not raw_venda:
+                messages.error(request, "Informe a venda à qual o token ficará vinculado.")
+                return redirect("empresa-autorizacao", empresa_id=empresa_id)
+            try:
+                venda = Venda.objects.get(pk=int(raw_venda), empresa=membro.empresa)
+            except (ValueError, Venda.DoesNotExist):
+                messages.error(request, "Venda não encontrada nesta empresa.")
+                return redirect("empresa-autorizacao", empresa_id=empresa_id)
+            token_texto = TokenAutorizacao.gerar_codigo()
+            TokenAutorizacao.objects.create(
+                empresa=membro.empresa,
+                token_hash=TokenAutorizacao.hash_token(token_texto),
+                acao=acao, venda=venda, criado_por=request.user,
+                expira_em=timezone.now() + timezone.timedelta(minutes=10),
+            )
+            messages.success(request, "Token criado. Ele é exibido uma única vez e expira em 10 minutos.")
+    tokens = TokenAutorizacao.objects.filter(
+        empresa=membro.empresa
+    ).select_related("criado_por", "venda").order_by("-criado_em")[:20]
+    return render(request, "empresa_autorizacao.html", {
+        "membro": membro, "empresa": membro.empresa, "tokens": tokens,
+        "token_texto": token_texto, "acoes": TokenAutorizacao.Acao.choices,
+    })
+
+@login_required
+def empresa_categoria(request, empresa_id):
+    membro = require_membership(
+        request, empresa_id, (MembroEmpresa.Papel.ADMIN, MembroEmpresa.Papel.GERENTE)
+    )
+    if request.method != "POST":
+        return HttpResponseNotAllowed(["POST"])
+    form = CategoriaSimpleForm(request.POST)
+    if form.is_valid():
+        categoria = form.save(commit=False)
+        categoria.empresa = membro.empresa
+        try:
+            categoria.save()
+            messages.success(request, "Categoria cadastrada.")
+        except Exception:
+            messages.error(request, "Já existe uma categoria com esse nome nesta empresa.")
+    else:
+        messages.error(request, "Informe um nome de categoria válido.")
+    return redirect("empresa-produtos", empresa_id=empresa_id)
+
+
+@login_required
+def empresa_entrada_estoque(request, empresa_id, produto_id):
+    from django.db import transaction
+    from decimal import Decimal, InvalidOperation
+    membro = require_membership(
+        request, empresa_id, (MembroEmpresa.Papel.ADMIN, MembroEmpresa.Papel.GERENTE)
+    )
+    if request.method != "POST":
+        return HttpResponseNotAllowed(["POST"])
+    try:
+        quantidade = Decimal(str(request.POST.get("quantidade", "")))
+        if not quantidade.is_finite() or quantidade <= 0:
+            raise ValueError
+    except (ValueError, TypeError, InvalidOperation):
+        messages.error(request, "Informe uma quantidade positiva válida.")
+        return redirect("empresa-produtos", empresa_id=empresa_id)
+    with transaction.atomic():
+        produto = get_object_or_404(
+            Produto.objects.select_for_update(), pk=produto_id, empresa=membro.empresa
+        )
+        if ItemContagem.objects.filter(
+            contagem__empresa=membro.empresa,
+            contagem__estado=InventarioContagem.Estado.ABERTO,
+            produto=produto,
+        ).exists():
+            messages.error(request, "Este produto está em contagem física. Aguarde a conclusão.")
+            return redirect("empresa-produtos", empresa_id=empresa_id)
+        produto.estoque_atual += quantidade
+        produto.save(update_fields=("estoque_atual", "atualizado_em"))
+        MovimentacaoEstoque.objects.create(
+            empresa=membro.empresa, produto=produto,
+            tipo=MovimentacaoEstoque.Tipo.ENTRADA, quantidade=quantidade,
             referencia="Entrada pelo painel web", operador=request.user,
         )
     messages.success(request, f"Entrada de {quantidade} {produto.unidade} registrada para {produto.nome}.")
