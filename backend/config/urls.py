@@ -78,6 +78,7 @@ urlpatterns = [
     path("empresa/<int:empresa_id>/fiscal/",extras.fiscal,name="gestao-fiscal"),
     path("empresa/<int:empresa_id>/", web.empresa_dashboard, name="empresa-dashboard"),
     path("empresa/<int:empresa_id>/caixa/", web.caixa_web, name="caixa-web"),
+    path("empresa/<int:empresa_id>/produtos/consultar-barras/", web.empresa_produto_consultar_barras, name="empresa-produto-consultar-barras"),
     path("empresa/<int:empresa_id>/produtos/", web.empresa_produtos, name="empresa-produtos"),
     path("empresa/<int:empresa_id>/compras/", web.empresa_compras, name="empresa-compras"),
     path("empresa/<int:empresa_id>/clientes/", web.empresa_clientes, name="empresa-clientes"),

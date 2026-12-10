@@ -58,6 +58,7 @@ class ProdutoForm(forms.ModelForm):
                   "unidade_estoque", "fator_conversao", "setor", "endereco",
                   "preco_venda", "custo_medio", "estoque_minimo")
         widgets = {
+            "codigo_barras": forms.TextInput(attrs={"autocomplete": "off", "inputmode": "numeric"}),
             "preco_venda": forms.NumberInput(attrs={"step": "0.01"}),
             "custo_medio": forms.NumberInput(attrs={"step": "0.01"}),
             "estoque_minimo": forms.NumberInput(attrs={"step": "0.001"}),
