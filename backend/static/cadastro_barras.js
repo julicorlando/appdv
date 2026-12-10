@@ -82,5 +82,9 @@
     }
   });
   barras.addEventListener("change", () => buscar());
+  barras.addEventListener("codigo-barras-lido", () => {
+    invalidarConsulta();
+    buscar();
+  });
   botao.addEventListener("click", () => buscar(true));
 })();
