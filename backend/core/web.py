@@ -10,12 +10,14 @@ from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.db.models import Count, Sum, F
-from django.http import Http404, HttpResponse, HttpResponseNotAllowed
-from django.shortcuts import get_object_or_404, redirect, render
+from django.http import Http404, HttpResponse, HttpResponseNotAllowed, JsonResponse
+from django.shortcuts import get_object_or_404, redirect, render, reverse
 from django.utils import timezone
 from django.utils.text import slugify
+from django.views.decorators.http import require_GET
 from rest_framework.exceptions import ValidationError
 from .access import mensagem_erro
+from .catalogo_barras import CatalogoIndisponivel, consultar_catalogo, gtin_valido
 from .forms import CategoriaSimpleForm, EmpresaForm, EmpresaLogoForm, MembroForm, ProdutoForm
 from .inventory import concluir_contagem, gerar_contagens_aleatorias, importar_planilha, iniciar_contagem
 from .purchases import confirmar_recebimento, criar_compra_manual, importar_nfe
@@ -345,6 +347,48 @@ def empresa_produtos(request, empresa_id):
         "produtos": Produto.objects.filter(empresa=membro.empresa).select_related("categoria").order_by("-ativo", "nome"),
         "demo_ativos": Produto.objects.filter(empresa=membro.empresa, codigo__startswith="DEMO-", ativo=True).count(),
     })
+
+
+@login_required
+@require_GET
+def empresa_produto_consultar_barras(request, empresa_id):
+    membro = require_membership(
+        request, empresa_id, (MembroEmpresa.Papel.ADMIN, MembroEmpresa.Papel.GERENTE)
+    )
+    codigo = request.GET.get("codigo", "").strip()
+    if not codigo or len(codigo) > 50:
+        return JsonResponse({"mensagem": "Informe um código de barras."}, status=400)
+    existente = Produto.objects.filter(empresa=membro.empresa, codigo_barras=codigo).order_by("-ativo", "pk").first()
+    if existente:
+        return JsonResponse({
+            "mensagem": "Este código de barras já está no catálogo da empresa.",
+            "editar_url": reverse("empresa-produto-editar", args=(empresa_id, existente.pk)),
+        })
+    if not gtin_valido(codigo):
+        return JsonResponse({"mensagem": "Código fora do padrão GTIN. Você pode preencher o cadastro manualmente."})
+    if len(codigo) == 13 and codigo.startswith("2"):
+        return JsonResponse({"mensagem": "Código de uso interno. Você pode preencher o cadastro manualmente."})
+
+    try:
+        dados = consultar_catalogo(codigo)
+    except CatalogoIndisponivel:
+        return JsonResponse({"mensagem": "Catálogo indisponível. Tente novamente ou preencha o cadastro manualmente."}, status=503)
+    if not dados:
+        return JsonResponse({"mensagem": "Produto ausente no catálogo público. Preencha o cadastro manualmente."})
+
+    campos = {"nome": dados["nome"]} if dados["nome"] else {}
+    if not Produto.objects.filter(empresa=membro.empresa, codigo=codigo).exists():
+        campos["codigo"] = codigo
+    categorias = {
+        slugify(nome): pk for pk, nome in Categoria.objects.filter(
+            empresa=membro.empresa, ativa=True
+        ).order_by("-pk").values_list("pk", "nome")
+    }
+    for nome in reversed(dados["categorias"]):
+        if nome in categorias:
+            campos["categoria"] = categorias[nome]
+            break
+    return JsonResponse({"campos": campos})
 
 
 @login_required
