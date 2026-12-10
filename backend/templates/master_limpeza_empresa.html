@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}{{ titulo }} · Painel Master{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>{{ titulo }}</h1>
+    <p>{{ empresa.nome }} · {{ empresa.slug }}</p>
+  </div>
+</div>
+<section class="panel">
+  {% if acao == "excluir" %}
+    <p>O cadastro da empresa, seus dados operacionais, vínculos de usuários, terminais, assinatura e faturas serão excluídos. As contas de usuário são da plataforma e podem estar vinculadas a outras empresas.</p>
+  {% else %}
+    <p>Produtos, categorias, estoques, vendas, caixas, histórico, clientes, fornecedores e documentos fiscais da empresa serão removidos do banco de dados. A empresa continua disponível com seus acessos e configurações.</p>
+  {% endif %}
+  <p><strong>Esta operação é irreversível pelo painel.</strong></p>
+  {% if erro %}<p role="alert">{{ erro }}</p>{% endif %}
+  <form method="post" class="form-grid">
+    {% csrf_token %}
+    <label>Digite <strong>{{ confirmacao }}</strong>
+      <input name="confirmacao" required autocomplete="off" spellcheck="false">
+    </label>
+    <label>Senha do Master
+      <input name="senha" type="password" required autocomplete="current-password">
+    </label>
+    <button class="danger" type="submit">{{ titulo }}</button>
+    <a class="secondary" href="{% url 'master' %}">Cancelar</a>
+  </form>
+</section>
+{% endblock %}

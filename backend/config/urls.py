@@ -14,6 +14,7 @@ from core import cobranca_web
 from core.desktop_sessions import DesktopSessionView, iniciar_sessao_desktop
 from core import management_web as management
 from core import web
+from core.master_empresa import master_limpeza_empresa
 
 router = DefaultRouter()
 router.register("categorias", CategoriaViewSet, basename="categoria")
@@ -43,6 +44,8 @@ urlpatterns = [
     path("empresa/<int:empresa_id>/assinatura/faturas/<int:fatura_id>/pagar/", cobranca_web.empresa_assinatura_pagar, name="empresa-assinatura-pagar"),
     path("empresa/<int:empresa_id>/assinatura/faturas/<int:fatura_id>/verificar/", cobranca_web.empresa_assinatura_verificar, name="empresa-assinatura-verificar"),
     path("api/v1/cobranca/webhook/", cobranca_web.webhook, name="cobranca-webhook"),
+    path("master/empresas/<int:empresa_id>/limpar/", master_limpeza_empresa, {"acao": "limpar"}, name="master-limpar-empresa"),
+    path("master/empresas/<int:empresa_id>/excluir/", master_limpeza_empresa, {"acao": "excluir"}, name="master-excluir-empresa"),
     path("master/empresas/criar/", web.master_criar_empresa, name="master-criar-empresa"),
     path("master/usuarios/criar/", web.master_criar_usuario, name="master-criar-usuario"),
     path("master/empresas/<int:empresa_id>/status/", web.master_status_empresa, name="master-status-empresa"),
