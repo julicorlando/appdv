@@ -8,9 +8,52 @@ from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
 from .models import (
-    Caixa, Cliente, ContaReceber, InventarioContagem, ItemContagem, ItemVenda, MembroEmpresa, MovimentacaoEstoque, Produto, TokenAutorizacao,
+    Caixa, Cliente, ContaReceber, Empresa, InventarioContagem, ItemContagem, ItemVenda, MembroEmpresa, MovimentacaoEstoque, Produto, TokenAutorizacao,
     Transacao, Venda,
 )
+
+
+@transaction.atomic
+def abrir_caixa(*, empresa, usuario, dispositivo, saldo):
+    # Compartilha a abertura entre a API, o caixa web e o Android.
+    usuario.__class__.objects.select_for_update().only("pk").get(pk=usuario.pk)
+    existente = Caixa.objects.filter(empresa=empresa, operador=usuario, estado=Caixa.Estado.ABERTO).first()
+    if existente:
+        if existente.dispositivo_id == dispositivo:
+            return existente, False
+        raise ValidationError({"caixa": "Este operador já possui caixa aberto em outro dispositivo."})
+    return Caixa.objects.create(
+        empresa=empresa, operador=usuario, dispositivo_id=dispositivo, saldo_abertura=saldo,
+    ), True
+
+
+@transaction.atomic
+def registrar_entrada(*, empresa, usuario, produto_id, quantidade, referencia, chave=None):
+    if chave:
+        Empresa.objects.select_for_update().only("pk").get(pk=empresa.pk)
+        existente = MovimentacaoEstoque.objects.filter(chave_entrada=chave).first()
+        if existente:
+            if (existente.empresa_id, existente.operador_id, existente.produto_id, existente.quantidade) != (
+                empresa.pk, usuario.pk, produto_id, quantidade,
+            ):
+                raise ValidationError("Esta solicitação já foi usada. Atualize a página.")
+            return existente
+    produto = Produto.objects.select_for_update().get(empresa=empresa, pk=produto_id)
+    if chave and not produto.ativo:
+        raise ValidationError("Este produto está inativo.")
+    if ItemContagem.objects.filter(
+        contagem__empresa=empresa, contagem__estado=InventarioContagem.Estado.ABERTO, produto=produto,
+    ).exists():
+        raise ValidationError("Este produto está em contagem física. Aguarde a conclusão.")
+    saldo = produto.estoque_atual + quantidade
+    if saldo >= Decimal("100000000000"):
+        raise ValidationError("O saldo excede o limite suportado.")
+    produto.estoque_atual = saldo
+    produto.save(update_fields=("estoque_atual", "atualizado_em"))
+    return MovimentacaoEstoque.objects.create(
+        empresa=empresa, produto=produto, tipo=MovimentacaoEstoque.Tipo.ENTRADA,
+        quantidade=quantidade, referencia=referencia, operador=usuario, chave_entrada=chave,
+    )
 
 
 @transaction.atomic

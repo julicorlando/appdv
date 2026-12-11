@@ -17,7 +17,7 @@ from rest_framework.views import APIView
 from rest_framework_simplejwt.views import TokenObtainPairView
 from .models import Caixa, Categoria, Empresa, ItemPedidoWeb, MembroEmpresa, MovimentacaoCaixa, PedidoWeb, Produto, TokenAutorizacao, Transacao, Venda
 from .serializers import CategoriaSerializer, ProdutoSerializer, VendaSerializer
-from .services import cancelar_venda, registrar_venda
+from .services import abrir_caixa, cancelar_venda, registrar_venda
 from .pedido_web_services import finalizar_pedido_web
 from .access import caixa_para_movimento, conta_ativa
 from .throttles import (
@@ -379,7 +379,6 @@ class ContasPagarView(TenantAPIView):
 
 class AbrirCaixaView(TenantAPIView):
     def post(self, request):
-        from .models import Caixa
         empresa, membro = self.get_empresa(request)
         try:
             saldo = request.data.get("saldo_abertura", "0")
@@ -390,17 +389,8 @@ class AbrirCaixaView(TenantAPIView):
                 raise ValueError
         except (KeyError, ValueError, TypeError, InvalidOperation):
             raise ValidationError({"caixa": "Informe dispositivo e saldo de abertura válidos."})
-        existente = Caixa.objects.filter(
-            empresa=empresa, operador=request.user, estado=Caixa.Estado.ABERTO
-        ).first()
-        if existente:
-            if existente.dispositivo_id == dispositivo:
-                return Response({"id": existente.pk, "estado": existente.estado})
-            raise ValidationError({"caixa": "Este operador já possui caixa aberto em outro dispositivo."})
-        caixa = Caixa.objects.create(
-            empresa=empresa, operador=request.user, dispositivo_id=dispositivo, saldo_abertura=saldo,
-        )
-        return Response({"id": caixa.pk, "estado": caixa.estado}, status=status.HTTP_201_CREATED)
+        caixa, criado = abrir_caixa(empresa=empresa, usuario=request.user, dispositivo=dispositivo, saldo=saldo)
+        return Response({"id": caixa.pk, "estado": caixa.estado}, status=201 if criado else 200)
 
 
 def _resumo_caixa(caixa):
