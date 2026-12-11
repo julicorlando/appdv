@@ -1,0 +1,66 @@
+{% load static %}
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ApPdv · Operação</title>
+<link rel="stylesheet" href="{% static 'mobile_operacao.css' %}">
+</head>
+<body>
+<header><a href="{% url 'mobile-inicio' %}">ApPdv</a>
+<form method="post" action="{% url 'logout' %}?next={% url 'mobile-inicio' %}">{% csrf_token %}<button>Sair</button></form>
+</header>
+<main>
+{% for mensagem in messages %}<p class="aviso {{ mensagem.tags }}" role="status">{{ mensagem }}</p>{% endfor %}
+{% if empresa %}
+<h1>{{ empresa.nome }}</h1>
+<a href="{% url 'mobile-inicio' %}">Trocar empresa</a>
+<section>
+<h2>Caixa</h2>
+{% if caixa.dispositivo_id == 'web' %}
+<p class="aviso">Caixa <strong>#{{ caixa.pk }}</strong> aberto · Saldo inicial <strong>R$ {{ caixa.saldo_abertura|floatformat:2 }}</strong></p>
+<a href="{% url 'caixa-web' empresa.pk %}">Ir ao caixa web</a>
+{% elif caixa %}
+<p>O caixa #{{ caixa.pk }} está aberto em outro dispositivo.</p>
+{% else %}
+<form method="post">{% csrf_token %}<input type="hidden" name="acao" value="abrir">
+{{ abertura.as_p }}<button class="principal">Abrir caixa</button></form>
+{% endif %}
+</section>
+{% if pode_estoque %}
+<section>
+<h2>Entrada de estoque</h2>
+<form method="get" class="busca">
+<label for="q">Nome, código ou código de barras</label>
+<input id="q" name="q" value="{{ busca }}" maxlength="100" enterkeyhint="search" required>
+<button class="principal">Buscar produto</button>
+</form>
+{% if busca %}{% for produto in produtos %}
+<article>
+<h3>{{ produto.nome }}</h3>
+<p>{{ produto.codigo }} · Saldo: {{ produto.estoque_atual|floatformat:3 }} {{ produto.unidade_estoque|default:produto.unidade }}</p>
+<form method="post">{% csrf_token %}
+<input type="hidden" name="acao" value="entrada">
+<input type="hidden" name="produto" value="{{ produto.pk }}">
+<input type="hidden" name="chave" value="{{ produto.chave_formulario }}">
+<label for="quantidade-{{ produto.pk }}">Entrada em {{ produto.unidade_estoque|default:produto.unidade }}</label>
+<input id="quantidade-{{ produto.pk }}" name="quantidade" inputmode="decimal" value="{{ produto.entrada_formulario.quantidade.value|default_if_none:'' }}" required>
+{{ produto.entrada_formulario.quantidade.errors }}
+<button class="principal">Registrar entrada</button>
+</form>
+</article>
+{% empty %}<p>Nenhum produto ativo encontrado.</p>{% endfor %}{% endif %}
+</section>
+{% endif %}
+{% else %}
+<h1>Escolha a empresa</h1>
+<section>
+{% for vinculo in vinculos %}
+<a class="empresa" href="{% url 'mobile-operacao' vinculo.empresa_id %}"><strong>{{ vinculo.empresa.nome }}</strong><span>{{ vinculo.get_papel_display }}</span></a>
+{% empty %}<p>Seu usuário ainda não tem vínculo ativo com uma empresa.</p>{% endfor %}
+</section>
+{% endif %}
+</main>
+</body>
+</html>

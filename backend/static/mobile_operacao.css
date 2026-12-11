@@ -1,0 +1,21 @@
+:root { font: 16px/1.5 system-ui, sans-serif; color: #172921; background: #eef3ef; }
+* { box-sizing: border-box; }
+body { margin: 0; }
+header { background: #163d30; color: white; display: flex; justify-content: space-between; align-items: center; padding: 12px 20px; }
+header a { color: inherit; font-size: 22px; font-weight: 800; text-decoration: none; }
+main { max-width: 680px; margin: 0 auto; padding: 20px 16px 36px; }
+section { background: white; border: 1px solid #cfded4; border-radius: 12px; padding: 16px; margin: 18px 0; }
+h1 { font-size: 28px; margin: 0 0 4px; overflow-wrap: anywhere; }
+h2, h3 { line-height: 1.25; margin: 0 0 8px; }
+article { border-top: 1px solid #cfded4; padding-top: 16px; margin-top: 16px; }
+form label { display: block; font-weight: 650; }
+input, button { font: inherit; border-radius: 8px; padding: 10px 12px; min-height: 46px; }
+input { display: block; width: 100%; border: 1px solid #97aea0; margin: 6px 0 10px; }
+button { border: 0; cursor: pointer; }
+.principal { background: #215f48; color: white; font-weight: 700; width: 100%; }
+a { color: #185843; }
+.empresa { display: flex; flex-wrap: wrap; justify-content: space-between; padding: 12px 0; gap: 8px; }
+.empresa + .empresa { border-top: 1px solid #cfded4; }
+.aviso { background: #e3f3e9; padding: 12px; border-radius: 8px; }
+.error, .errorlist { color: #8f241c; }
+.aviso.error { background: #feebe8; }

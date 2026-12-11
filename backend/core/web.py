@@ -491,8 +491,6 @@ def empresa_categoria(request, empresa_id):
 
 @login_required
 def empresa_entrada_estoque(request, empresa_id, produto_id):
-    from django.db import transaction
-    from decimal import Decimal, InvalidOperation
     membro = require_membership(
         request, empresa_id, (MembroEmpresa.Papel.ADMIN, MembroEmpresa.Papel.GERENTE)
     )
@@ -505,25 +503,20 @@ def empresa_entrada_estoque(request, empresa_id, produto_id):
     except (ValueError, TypeError, InvalidOperation):
         messages.error(request, "Informe uma quantidade positiva válida.")
         return redirect("empresa-produtos", empresa_id=empresa_id)
-    with transaction.atomic():
-        produto = get_object_or_404(
-            Produto.objects.select_for_update(), pk=produto_id, empresa=membro.empresa
+    from .services import registrar_entrada
+    try:
+        movimento = registrar_entrada(
+            empresa=membro.empresa, usuario=request.user, produto_id=produto_id,
+            quantidade=quantidade, referencia="Entrada pelo painel web",
         )
-        if ItemContagem.objects.filter(
-            contagem__empresa=membro.empresa,
-            contagem__estado=InventarioContagem.Estado.ABERTO,
-            produto=produto,
-        ).exists():
-            messages.error(request, "Este produto está em contagem física. Aguarde a conclusão.")
-            return redirect("empresa-produtos", empresa_id=empresa_id)
-        produto.estoque_atual += quantidade
-        produto.save(update_fields=("estoque_atual", "atualizado_em"))
-        MovimentacaoEstoque.objects.create(
-            empresa=membro.empresa, produto=produto,
-            tipo=MovimentacaoEstoque.Tipo.ENTRADA, quantidade=quantidade,
-            referencia="Entrada pelo painel web", operador=request.user,
-        )
-    messages.success(request, f"Entrada de {quantidade} {produto.unidade} registrada para {produto.nome}.")
+    except Produto.DoesNotExist as erro:
+        raise Http404 from erro
+    except ValidationError as erro:
+        messages.error(request, mensagem_erro(erro))
+    else:
+        produto = movimento.produto
+        unidade = produto.unidade_estoque or produto.unidade
+        messages.success(request, f"Entrada de {quantidade} {unidade} registrada para {produto.nome}.")
     return redirect("empresa-produtos", empresa_id=empresa_id)
 
 

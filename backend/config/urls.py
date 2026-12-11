@@ -13,7 +13,7 @@ from core import extras_web as extras
 from core import cobranca_web, dfe_web
 from core.desktop_sessions import DesktopSessionView, iniciar_sessao_desktop
 from core import management_web as management
-from core import web
+from core import mobile, web
 from core.master_empresa import master_limpeza_empresa
 
 router = DefaultRouter()
@@ -25,6 +25,8 @@ urlpatterns = [
     path("api/v1/desktop/session/",DesktopSessionView.as_view()),
     path("desktop/session/",iniciar_sessao_desktop),
     path("empresa/<int:empresa_id>/equipe/",management.equipe,name="gestao-equipe"),
+    path("mobile/", mobile.inicio, name="mobile-inicio"),
+    path("mobile/empresas/<int:empresa_id>/", mobile.operacao, name="mobile-operacao"),
     path("", web.home, name="home"),
     path("accounts/login/", web.LoginWebView.as_view(), name="login"),
     path("accounts/logout/", auth_views.LogoutView.as_view(), name="logout"),

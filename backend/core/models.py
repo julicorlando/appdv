@@ -288,6 +288,7 @@ class MovimentacaoEstoque(models.Model):
     produto = models.ForeignKey(Produto, on_delete=models.PROTECT, related_name="movimentacoes")
     tipo = models.CharField(max_length=12, choices=Tipo.choices)
     quantidade = models.DecimalField(max_digits=14, decimal_places=3)
+    chave_entrada = models.UUIDField(null=True, blank=True, unique=True)
     referencia = models.CharField(max_length=120, blank=True)
     operador = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
     criado_em = models.DateTimeField(auto_now_add=True)
