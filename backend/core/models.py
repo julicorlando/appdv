@@ -424,6 +424,8 @@ class CompraEntrada(models.Model):
     emitente_cnpj = models.CharField(max_length=14, blank=True)
     data_emissao = models.DateField(null=True, blank=True)
     vencimento = models.DateField(null=True, blank=True, db_index=True)
+    parcelas_xml = models.JSONField(default=list, blank=True)
+    origem_dfe = models.BooleanField(default=False)
     valor_total = models.DecimalField(max_digits=14, decimal_places=2, default=0)
     estado = models.CharField(max_length=12, choices=Estado.choices, default=Estado.RASCUNHO, db_index=True)
     criado_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="compras_importadas")
@@ -454,6 +456,7 @@ class ItemCompraEntrada(models.Model):
     compra = models.ForeignKey(CompraEntrada, on_delete=models.CASCADE, related_name="itens")
     produto = models.ForeignKey(Produto, null=True, blank=True, on_delete=models.PROTECT, related_name="itens_compra")
     codigo_xml = models.CharField(max_length=60, blank=True)
+    barras_xml = models.CharField(max_length=50, blank=True)
     descricao_xml = models.CharField(max_length=240)
     unidade_xml = models.CharField(max_length=20, blank=True)
     quantidade = models.DecimalField(max_digits=14, decimal_places=3)
@@ -472,7 +475,7 @@ class ContaPagar(models.Model):
 
     empresa = models.ForeignKey(Empresa, on_delete=models.CASCADE, related_name="contas_pagar")
     fornecedor = models.ForeignKey(Fornecedor, on_delete=models.PROTECT, related_name="contas_pagar")
-    compra = models.OneToOneField(CompraEntrada, null=True, blank=True, on_delete=models.PROTECT, related_name="conta_pagar")
+    compra = models.ForeignKey(CompraEntrada, null=True, blank=True, on_delete=models.PROTECT, related_name="contas_pagar")
     descricao = models.CharField(max_length=240)
     categoria = models.CharField(max_length=40, blank=True, choices=[
         ("", "Compra de mercadoria"), ("ALUGUEL", "Aluguel"), ("ENERGIA", "Energia, água e internet"),
@@ -886,3 +889,21 @@ class Cupom(models.Model):
 
     def __str__(self):
         return f"{self.codigo} · {self.desconto_percentual:g}% por {self.meses} mês(es)"
+
+
+class ConfiguracaoDFe(models.Model):
+    empresa = models.OneToOneField(Empresa, on_delete=models.CASCADE, related_name="configuracao_dfe")
+    documento = models.CharField(max_length=14)
+    token = models.CharField(max_length=200, blank=True)
+    ativa = models.BooleanField(default=False)
+
+
+class CodigoFornecedor(models.Model):
+    fornecedor = models.ForeignKey(Fornecedor, on_delete=models.CASCADE)
+    produto = models.ForeignKey(Produto, on_delete=models.CASCADE)
+    codigo = models.CharField(max_length=60)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=("fornecedor", "codigo"), name="codigo_compra_por_fornecedor"),
+        ]

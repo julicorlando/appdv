@@ -10,7 +10,7 @@ from core.api import (
 from core.api import ClienteCPFView, OrcamentosView, AutorizarDescontoView, TerminalHeartbeatView, DescartarVendaOfflineView, LoginView
 from core.api import AlterarSenhaView, PixCobrancaDetalheView, PixCobrancaView, PixWebhookView, PointCobrancaDetalheView, PointCobrancaView, VersaoPdvView
 from core import extras_web as extras
-from core import cobranca_web
+from core import cobranca_web, dfe_web
 from core.desktop_sessions import DesktopSessionView, iniciar_sessao_desktop
 from core import management_web as management
 from core import web
@@ -46,6 +46,8 @@ urlpatterns = [
     path("api/v1/cobranca/webhook/", cobranca_web.webhook, name="cobranca-webhook"),
     path("master/empresas/<int:empresa_id>/limpar/", master_limpeza_empresa, {"acao": "limpar"}, name="master-limpar-empresa"),
     path("master/empresas/<int:empresa_id>/excluir/", master_limpeza_empresa, {"acao": "excluir"}, name="master-excluir-empresa"),
+    path("master/empresas/<int:empresa_id>/documentos/", dfe_web.master_documentos, name="master-documentos"),
+    path("empresa/<int:empresa_id>/compras/notas-recebidas/", dfe_web.empresa_nfes_recebidas, name="empresa-nfes-recebidas"),
     path("master/empresas/criar/", web.master_criar_empresa, name="master-criar-empresa"),
     path("master/usuarios/criar/", web.master_criar_usuario, name="master-criar-usuario"),
     path("master/empresas/<int:empresa_id>/status/", web.master_status_empresa, name="master-status-empresa"),

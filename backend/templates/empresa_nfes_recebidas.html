@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}Notas fiscais recebidas{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Notas fiscais recebidas</h1><p>Consulte notas de fornecedores e envie para conferência.</p></div>
+<a class="secondary" href="{% url 'empresa-compras' empresa.id %}">Voltar para Compras</a></div>
+{% if config %}
+<section class="panel">
+  <p>CNPJ consultado: {{ config.documento }}</p>
+  <a class="primary" href="?versao=0">Buscar notas</a>
+  {% if proxima %}<a class="secondary" href="?versao={{ proxima }}">Próximas notas</a>{% endif %}
+  {% if buscou %}
+  <div class="table-wrap"><table>
+    <thead><tr><th>Emitente</th><th>Chave</th><th>Emissão</th><th>Total</th><th>Situação</th><th>Ação</th></tr></thead>
+    <tbody>
+      {% for nota in notas %}
+      <tr><td>{{ nota.nome_emitente }}</td><td>{{ nota.chave_nfe }}</td><td>{{ nota.data_emissao }}</td><td>R$ {{ nota.valor_total }}</td><td>{{ nota.situacao }}</td>
+        <td>{% if nota.importada %}Já importada
+        {% elif nota.disponivel %}<form method="post">{% csrf_token %}<input name="chave" type="hidden" value="{{ nota.chave_nfe }}"><button class="secondary">Enviar para conferência</button></form>
+        {% elif nota.pode_manifestar %}
+        <form method="post">
+          {% csrf_token %}
+          <input name="acao" type="hidden" value="ciencia">
+          <input name="chave" type="hidden" value="{{ nota.chave_nfe }}">
+          <label><input name="confirmar_ciencia" type="checkbox" required> Enviar ciência desta nota à SEFAZ</label>
+          <button class="secondary">Registrar ciência</button>
+        </form>
+        {% elif nota.situacao == "autorizada" %}XML completo pendente na Focus NFe
+        {% else %}Indisponível{% endif %}</td>
+      </tr>
+      {% empty %}<tr><td colspan="6">Nenhuma nota retornada nesta consulta.</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+  {% endif %}
+</section>
+{% else %}
+<section class="panel"><p>O Master precisa habilitar a consulta de notas recebidas. Você também pode enviar o XML diretamente em Compras.</p></section>
+{% endif %}
+{% endblock %}

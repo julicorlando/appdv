@@ -11,7 +11,7 @@ class LimpezaEmpresaError(Exception):
 
 MANTER = {
     "Empresa", "MembroEmpresa", "UsuarioPerfil", "Assinatura", "Fatura", "TerminalPDV",
-    "SessaoDesktopTicket", "PoliticaDesconto", "Plano", "ConfiguracaoMaster", "Cupom",
+    "SessaoDesktopTicket", "PoliticaDesconto", "Plano", "ConfiguracaoMaster", "Cupom", "ConfiguracaoDFe",
 }
 
 

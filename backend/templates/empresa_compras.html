@@ -13,6 +13,7 @@
   </nav>
 </div>
 
+<p><a class="secondary" href="{% url 'empresa-nfes-recebidas' empresa.id %}">Notas fiscais recebidas</a></p>
 <section class="panel">
   <div class="panel-head">
     <h2>Importar NF-e de entrada</h2>
@@ -89,6 +90,9 @@
     </div>
   </div>
 
+  {% if compra.parcelas_xml %}<p><strong>Parcelas do XML</strong></p><ul>
+  {% for parcela in compra.parcelas_xml %}<li>Vencimento {{ parcela.vencimento }} · R$ {{ parcela.valor }}</li>{% endfor %}
+  </ul>{% endif %}
   {% if compra.estado == "RASCUNHO" %}
   <form method="post">
     {% csrf_token %}
@@ -115,6 +119,7 @@
                 <option value="{{ produto.id }}" {% if item.produto_id == produto.id %}selected{% endif %}>{{ produto.codigo }} · {{ produto.nome }} ({{ produto.unidade }})</option>
               {% endfor %}
             </select>
+            {% if not item.produto_id %}<a href="{% url 'empresa-produtos' empresa.id %}?item_compra={{ item.id }}#novo-produto">Cadastrar a partir da nota</a>{% endif %}
           </td>
           {% endif %}
         </tr>

@@ -8,7 +8,7 @@ from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
 from .models import (
-    CompraEntrada, ContaPagar, Fornecedor, InventarioContagem, ItemCompraEntrada,
+    CodigoFornecedor, CompraEntrada, ConfiguracaoDFe, ContaPagar, Empresa, Fornecedor, InventarioContagem, ItemCompraEntrada,
     MovimentacaoEstoque, Produto,
 )
 
@@ -121,7 +121,20 @@ def parse_nfe_xml(upload):
     issuer_name = _text(issuer, "xNome")[:180] or "Fornecedor sem nome"
     emission = _text(identification, "dhEmi") or _text(identification, "dEmi")
     invoice_total = _text(invoice_total_node, "vNF")
+    parcelas = []
+    cobranca = _child(info, "cobr")
+    for duplicata in cobranca if cobranca is not None else ():
+        if _name(duplicata) != "dup":
+            continue
+        dia = _nfe_date(_text(duplicata, "dVenc"))
+        if not dia:
+            raise ValidationError({"xml": "Há uma duplicata sem vencimento válido."})
+        valor = _decimal(_text(duplicata, "vDup"), "valor da duplicata")
+        parcelas.append({"vencimento": dia.isoformat(), "valor": str(valor)})
+    destinatario = _child(info, "dest")
     return {
+        "documento_destinatario": _text(destinatario, "CNPJ") or _text(destinatario, "CPF"),
+        "parcelas": parcelas,
         "numero": number[:20],
         "serie": _text(identification, "serie")[:10],
         "chave": access_key[:44],
@@ -135,8 +148,13 @@ def parse_nfe_xml(upload):
 
 
 @transaction.atomic
-def importar_nfe(*, empresa, usuario, documento):
+def importar_nfe(*, empresa, usuario, documento, chave_esperada=None, destinatario_esperado=None):
     data = parse_nfe_xml(documento)
+    if chave_esperada and data["chave"] != chave_esperada:
+        raise ValidationError({"xml": "A chave do XML difere da nota selecionada."})
+    if destinatario_esperado and data["documento_destinatario"] != destinatario_esperado:
+        raise ValidationError({"xml": "A nota não pertence ao destinatário cadastrado pelo Master."})
+    Empresa.objects.select_for_update().get(pk=empresa.pk)
     if data["cnpj"]:
         fornecedor, _ = Fornecedor.objects.get_or_create(
             empresa=empresa, cnpj=data["cnpj"],
@@ -162,17 +180,24 @@ def importar_nfe(*, empresa, usuario, documento):
         empresa=empresa, fornecedor=fornecedor, numero_nf=data["numero"],
         serie=data["serie"], chave_acesso=data["chave"],
         emitente_cnpj=data["cnpj"], data_emissao=data["data_emissao"],
-        valor_total=data["valor_total"], criado_por=usuario,
+        valor_total=data["valor_total"], criado_por=usuario, parcelas_xml=data["parcelas"],
+        origem_dfe=bool(chave_esperada),
     )
     for row in data["itens"]:
-        produto = Produto.objects.filter(empresa=empresa, codigo=row["codigo"]).first()
-        if not produto and row["codigo_barras"]:
-            produto = Produto.objects.filter(
-                empresa=empresa, codigo_barras=row["codigo_barras"]
-            ).first()
+        vinculo = CodigoFornecedor.objects.filter(
+            fornecedor=fornecedor, codigo=row["codigo"], produto__empresa=empresa, produto__ativo=True,
+        ).select_related("produto").first() if row["codigo"] else None
+        produto = vinculo.produto if vinculo else None
+        if not produto and row["codigo_barras"] and row["codigo_barras"].isascii() and row["codigo_barras"].isdigit():
+            candidatos = list(Produto.objects.filter(
+                empresa=empresa, ativo=True, codigo_barras=row["codigo_barras"],
+            )[:2])
+            if len(candidatos) == 1:
+                produto = candidatos[0]
         ItemCompraEntrada.objects.create(
             compra=compra, produto=produto,
             codigo_xml=row["codigo"], descricao_xml=row["descricao"],
+            barras_xml=row["codigo_barras"] if row["codigo_barras"].isascii() and row["codigo_barras"].isdigit() else "",
             unidade_xml=row["unidade"], quantidade=row["quantidade"],
             custo_unitario=row["custo_unitario"], total=row["total"],
         )
@@ -184,11 +209,20 @@ def confirmar_recebimento(*, compra_id, empresa, usuario, mapeamentos=None):
     compra = CompraEntrada.objects.select_for_update().get(pk=compra_id, empresa=empresa)
     if compra.estado != CompraEntrada.Estado.RASCUNHO:
         raise ValidationError({"compra": "Somente notas em conferência podem ser recebidas."})
+    if compra.origem_dfe:
+        from .dfe_recebidas import consultar_autorizacao
+
+        config = ConfiguracaoDFe.objects.filter(empresa=empresa, ativa=True).first()
+        consultar_autorizacao(config, compra.chave_acesso)
     itens = list(compra.itens.select_for_update().order_by("pk"))
     mapeamentos = mapeamentos or {}
     if not itens:
         raise ValidationError({"compra": "A nota não possui itens para receber."})
 
+    parcelas = compra.parcelas_xml or [{
+        "vencimento": (compra.vencimento or (timezone.localdate() + timedelta(days=30))).isoformat(),
+        "valor": str(compra.valor_total),
+    }]
     for item in itens:
         raw_id = mapeamentos.get(str(item.pk))
         if raw_id:
@@ -201,7 +235,13 @@ def confirmar_recebimento(*, compra_id, empresa, usuario, mapeamentos=None):
             raise ValidationError({
                 "itens": f"Associe o item '{item.descricao_xml}' a um produto do catálogo antes de receber."
             })
-        produto = Produto.objects.select_for_update().get(pk=item.produto_id, empresa=empresa)
+        produto = Produto.objects.select_for_update().filter(pk=item.produto_id, empresa=empresa, ativo=True).first()
+        if produto is None:
+            raise ValidationError({"itens": "Associe apenas produtos ativos da empresa."})
+        if compra.chave_acesso and item.codigo_xml:
+            CodigoFornecedor.objects.update_or_create(
+                fornecedor=compra.fornecedor, codigo=item.codigo_xml, defaults={"produto": produto},
+            )
         em_contagem = InventarioContagem.objects.filter(
             empresa=empresa, estado=InventarioContagem.Estado.ABERTO,
             itens__produto=produto,
@@ -238,18 +278,17 @@ def confirmar_recebimento(*, compra_id, empresa, usuario, mapeamentos=None):
     compra.estado = CompraEntrada.Estado.RECEBIDA
     compra.recebido_por = usuario
     compra.recebido_em = timezone.now()
-    if not compra.vencimento:
-        compra.vencimento = timezone.localdate() + timedelta(days=30)
+    compra.vencimento = min(date.fromisoformat(parcela["vencimento"]) for parcela in parcelas)
     compra.save(update_fields=("estado", "recebido_por", "recebido_em", "vencimento"))
-    ContaPagar.objects.get_or_create(
-        compra=compra,
-        defaults={
-            "empresa": empresa, "fornecedor": compra.fornecedor,
-            "descricao": f"NF {compra.numero_nf}/{compra.serie}".strip("/"),
-            "valor_original": compra.valor_total, "saldo": compra.valor_total,
-            "vencimento": compra.vencimento, "criado_por": usuario,
-        },
-    )
+    ContaPagar.objects.bulk_create([
+        ContaPagar(
+            compra=compra, empresa=empresa, fornecedor=compra.fornecedor,
+            descricao=f"NF {compra.numero_nf}/{compra.serie} · {numero}/{len(parcelas)}",
+            valor_original=Decimal(parcela["valor"]), saldo=Decimal(parcela["valor"]),
+            vencimento=date.fromisoformat(parcela["vencimento"]), criado_por=usuario,
+        )
+        for numero, parcela in enumerate(parcelas, start=1)
+    ])
     return compra
 
 
