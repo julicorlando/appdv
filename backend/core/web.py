@@ -9,7 +9,8 @@ from django.contrib.auth import views as auth_views
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
-from django.db.models import Count, Sum, F
+from django.db.models import Count, Sum, F, Q
+from django.core.paginator import Paginator
 from django.http import Http404, HttpResponse, HttpResponseNotAllowed, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render, reverse
 from django.utils import timezone
@@ -21,7 +22,7 @@ from .catalogo_barras import CatalogoIndisponivel, consultar_catalogo, gtin_vali
 from .forms import CategoriaSimpleForm, EmpresaForm, EmpresaLogoForm, MembroForm, ProdutoForm
 from .inventory import concluir_contagem, gerar_contagens_aleatorias, importar_planilha, iniciar_contagem
 from .purchases import confirmar_recebimento, criar_compra_manual, importar_nfe
-from .models import Cliente, ContaPagar, Fornecedor, PagamentoContaPagar, ContaReceber, RecebimentoConta, Categoria, CompraEntrada, Empresa, InventarioContagem, ItemContagem, MembroEmpresa, MovimentacaoEstoque, PedidoWeb, Produto, TokenAutorizacao, Venda
+from .models import Cliente, ContaPagar, Fornecedor, PagamentoContaPagar, ContaReceber, RecebimentoConta, Categoria, CompraEntrada, ConfiguracaoDFe, Empresa, ItemCompraEntrada, InventarioContagem, ItemContagem, MembroEmpresa, MovimentacaoEstoque, PedidoWeb, Produto, TokenAutorizacao, Venda
 
 User = get_user_model()
 
@@ -45,12 +46,22 @@ def home(request):
 def master_dashboard(request):
     if not request.user.is_superuser:
         raise PermissionDenied("Acesso exclusivo ao painel Master.")
-    empresas = Empresa.objects.select_related("assinatura", "assinatura__plano").annotate(
+    busca = request.GET.get("busca", "").strip()[:180]
+    status_empresa = request.GET.get("status", "")
+    empresas = Empresa.objects.select_related("assinatura", "assinatura__plano", "configuracao_dfe").annotate(
         total_membros=Count("membros", distinct=True),
         total_produtos=Count("produtos", distinct=True),
-    ).order_by("nome")
+    ).order_by("nome", "pk")
+    if busca:
+        filtro = Q(nome__icontains=busca) | Q(slug__icontains=busca)
+        documento = busca.translate(str.maketrans("", "", ".-/ "))
+        if documento.isascii() and documento.isdigit():
+            filtro |= Q(cnpj__icontains=documento) | Q(configuracao_dfe__documento__icontains=documento)
+        empresas = empresas.filter(filtro)
+    if status_empresa in ("ativa", "suspensa"):
+        empresas = empresas.filter(ativa=status_empresa == "ativa")
     return render(request, "master_dashboard.html", {
-        "empresas": empresas,
+        "empresas": empresas, "busca": busca, "status_empresa": status_empresa,
         "total_empresas": Empresa.objects.count(),
         "empresas_ativas": Empresa.objects.filter(ativa=True).count(),
         "total_usuarios": User.objects.filter(is_active=True).count(),
@@ -335,17 +346,47 @@ def empresa_produtos(request, empresa_id):
     membro = require_membership(
         request, empresa_id, (MembroEmpresa.Papel.ADMIN, MembroEmpresa.Papel.GERENTE)
     )
-    form = ProdutoForm(request.POST or None, empresa=membro.empresa)
+    empresa = membro.empresa
+    item_id = (request.POST if request.method == "POST" else request.GET).get("item_compra")
+    itens_pendentes = ItemCompraEntrada.objects.filter(
+        compra__empresa=empresa, compra__estado=CompraEntrada.Estado.RASCUNHO, produto__isnull=True,
+    )
+    if item_id and (not item_id.isascii() or not item_id.isdigit() or len(item_id) > 18):
+        raise Http404
+    item = get_object_or_404(itens_pendentes, pk=item_id) if item_id else None
+    initial = {
+        "nome": item.descricao_xml[:200], "codigo_barras": item.barras_xml, "unidade": item.unidade_xml[:12] or "UN",
+    } if item else None
+    form = ProdutoForm(request.POST if request.method == "POST" else None, empresa=empresa, initial=initial)
     if request.method == "POST" and form.is_valid():
-        produto = form.save(commit=False)
-        produto.empresa = membro.empresa
-        produto.save()
+        with transaction.atomic():
+            if item:
+                get_object_or_404(
+                    CompraEntrada.objects.select_for_update(), pk=item.compra_id, empresa=empresa,
+                    estado=CompraEntrada.Estado.RASCUNHO,
+                )
+                item = get_object_or_404(itens_pendentes.select_for_update(), pk=item.pk)
+            produto = form.save(commit=False)
+            produto.empresa = empresa
+            produto.save()
+            if item:
+                item.produto = produto
+                item.save(update_fields=("produto",))
         messages.success(request, "Produto cadastrado.")
-        return redirect("empresa-produtos", empresa_id=empresa_id)
+        destino = "empresa-compras" if item else "empresa-produtos"
+        return redirect(destino, empresa_id=empresa_id)
+
+    busca = request.GET.get("busca", "").strip()[:100]
+    catalogo = Produto.objects.filter(empresa=empresa).select_related("categoria").order_by("-ativo", "nome", "pk")
+    if busca:
+        catalogo = catalogo.filter(
+            Q(nome__icontains=busca) | Q(codigo__icontains=busca) | Q(codigo_barras__icontains=busca)
+        )
+    pagina = Paginator(catalogo, 50).get_page(request.GET.get("pagina"))
     return render(request, "empresa_produtos.html", {
-        "membro": membro, "empresa": membro.empresa, "form": form,
-        "produtos": Produto.objects.filter(empresa=membro.empresa).select_related("categoria").order_by("-ativo", "nome"),
-        "demo_ativos": Produto.objects.filter(empresa=membro.empresa, codigo__startswith="DEMO-", ativo=True).count(),
+        "membro": membro, "empresa": empresa, "form": form, "item_compra": item,
+        "produtos": pagina, "busca": busca,
+        "demo_ativos": Produto.objects.filter(empresa=empresa, codigo__startswith="DEMO-", ativo=True).count(),
     })
 
 
@@ -781,8 +822,10 @@ def empresa_compras(request, empresa_id):
                 arquivo = request.FILES.get("arquivo_xml")
                 if not arquivo:
                     raise ValueError("Selecione o arquivo XML da NF-e.")
+                documento_fiscal = ConfiguracaoDFe.objects.filter(empresa=membro.empresa).values_list("documento", flat=True).first()
                 compra = importar_nfe(
-                    empresa=membro.empresa, usuario=request.user, documento=arquivo
+                    empresa=membro.empresa, usuario=request.user, documento=arquivo,
+                    destinatario_esperado=documento_fiscal,
                 )
                 correspondidos = compra.itens.filter(produto__isnull=False).count()
                 messages.success(

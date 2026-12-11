@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Documentos fiscais · Master{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Documentos fiscais</h1><p>{{ empresa.nome }}</p></div>
+<a class="secondary" href="{% url 'master' %}">Voltar ao Master</a></div>
+<section class="panel">
+  <p>Configure o destinatário das notas de fornecedores. Use um token de produção da Focus NFe com a consulta de NF-e recebidas habilitada para esse CNPJ.</p>
+  <form method="post" class="form-grid">
+    {% csrf_token %}
+    <label>CPF ou CNPJ do destinatário<input name="documento" value="{{ config.documento|default:empresa.cnpj }}" maxlength="18" required></label>
+    <label>Token de produção da Focus NFe<input name="token" type="password" maxlength="200" autocomplete="new-password"></label>
+    {% if config.token %}<p class="hint">Já há uma credencial salva. Deixe o campo vazio para mantê-la para o mesmo documento.</p>{% endif %}
+    <label><input name="ativa" type="checkbox" {% if config.ativa %}checked{% endif %}> Habilitar busca por CNPJ</label>
+    <p class="hint">Para CPF, use o XML disponibilizado pelo fornecedor.</p>
+    <button class="primary">Salvar configuração</button>
+  </form>
+</section>
+{% endblock %}

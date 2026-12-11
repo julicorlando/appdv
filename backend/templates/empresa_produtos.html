@@ -7,6 +7,7 @@
 <section class="panel"><div class="panel-head"><h2>Nova categoria</h2></div><form method="post" action="{% url 'empresa-categoria' empresa.id %}" class="inline-form">{% csrf_token %}<input name="nome" maxlength="120" placeholder="Ex.: Cimento, Elétrica" required><button class="secondary">Criar</button></form></section>
 <section class="panel"><div class="panel-head"><h2>Novo produto</h2><p>O saldo inicial pode ser incluído pela planilha ou pelo Django Admin.</p></div><form method="post" class="form-grid" id="novo-produto" data-consulta-barras="{% url 'empresa-produto-consultar-barras' empresa.id %}">
   {% csrf_token %}
+  {% if item_compra %}<input type="hidden" name="item_compra" value="{{ item_compra.pk }}"><p class="hint span-2">Cadastro a partir da NF {{ item_compra.compra.numero_nf }}. Depois de salvar, confira e receba a nota para lançar o saldo.</p>{% endif %}
   {% for field in form.hidden_fields %}{{ field }}{% endfor %}
   {{ form.non_field_errors }}
   <div class="span-2">
@@ -34,10 +35,24 @@
 </form></section>
 <section class="panel"><div class="panel-head"><h2>Endereçamento</h2><p>Setor, corredor, prateleira ou posição para localizar o material.</p></div><div class="address-example"><span>SETOR</span><b>Depósito A</b><i>→</i><span>ENDEREÇO</span><b>A-03-02</b></div><p class="hint">O setor também é usado para sortear contagens preventivas.</p></section>
 </div>
-<section class="panel"><div class="panel-head"><h2>Catálogo da empresa</h2><p>{{ produtos|length }} registros</p></div><div class="table-wrap"><table><thead><tr><th>Produto</th><th>Código</th><th>Categoria</th><th>Setor / endereço</th><th>Preço</th><th>Saldo base e entrada</th></tr></thead><tbody>
+<section class="panel"><div class="panel-head"><h2>Catálogo da empresa</h2><p>{{ produtos.paginator.count }} registros</p></div>
+<form method="get" class="inline-form">
+  <label>Pesquisar produtos <input name="busca" value="{{ busca }}" maxlength="100" placeholder="Nome, código ou código de barras"></label>
+  <button class="secondary">Pesquisar</button>
+  {% if busca %}<a href="{% url 'empresa-produtos' empresa.id %}">Limpar busca</a>{% endif %}
+</form>
+<div class="table-wrap"><table><thead><tr><th>Produto</th><th>Código</th><th>Categoria</th><th>Setor / endereço</th><th>Preço</th><th>Saldo base e entrada</th></tr></thead><tbody>
 {% for produto in produtos %}<tr><td><b>{{ produto.nome }}</b>{% if not produto.ativo %} <small>(inativo)</small>{% endif %} <a href="{% url 'empresa-produto-editar' empresa.id produto.id %}">Editar</a><small>Venda: {{ produto.unidade }} · estoque: {{ produto.unidade_estoque|default:produto.unidade }} × {{ produto.fator_conversao }} · mínimo {{ produto.estoque_minimo|floatformat:3 }}</small></td><td>{{ produto.codigo }}<small>{{ produto.codigo_barras }}</small></td><td>{{ produto.categoria.nome }}</td><td>{{ produto.setor|default:"—" }}<small>{{ produto.endereco|default:"Sem endereço" }}</small></td><td>R$ {{ produto.preco_atual|floatformat:2 }}{% if produto.promocao_ativa %}<small>promoção · de R$ {{ produto.preco_venda|floatformat:2 }}</small>{% endif %}{% if not produto.ncm %}<small>sem NCM</small>{% endif %}</td><td>{{ produto.estoque_atual|floatformat:3 }}<form method="post" action="{% url 'empresa-entrada-estoque' empresa.id produto.id %}" class="inline-form">{% csrf_token %}<input name="quantidade" type="number" step="0.001" min="0.001" placeholder="Entrada" required><button class="secondary">Adicionar</button></form><form method="post" action="{% url 'empresa-baixa-perda' empresa.id produto.id %}" class="inline-form">{% csrf_token %}<input name="quantidade" type="number" step="0.001" min="0.001" max="{{ produto.estoque_atual }}" placeholder="Perda" required><input name="motivo" maxlength="90" placeholder="Motivo" required><button class="secondary" type="submit">Registrar perda</button></form></td></tr>
 {% empty %}<tr><td colspan="6">Ainda não há produtos cadastrados.</td></tr>{% endfor %}
-</tbody></table></div></section>
+</tbody></table></div>
+{% if produtos.has_other_pages %}
+<nav class="inline-form" aria-label="Páginas do catálogo">
+  {% if produtos.has_previous %}<a href="{% querystring pagina=produtos.previous_page_number %}">Anterior</a>{% endif %}
+  <span>Página {{ produtos.number }} de {{ produtos.paginator.num_pages }}</span>
+  {% if produtos.has_next %}<a href="{% querystring pagina=produtos.next_page_number %}">Próxima</a>{% endif %}
+</nav>
+{% endif %}
+</section>
 <script src="{% static 'cadastro_barras.js' %}" defer></script>
 <script src="{% static 'camera_barras.js' %}" defer></script>
 {% endblock %}
