@@ -1,7 +1,11 @@
-{% extends "base.html" %}{% block title %}Painel Master · Armazém PDV{% endblock %}
+{% extends "base.html" %}{% load static %}{% block title %}Painel Master · Armazém PDV{% endblock %}
 {% block content %}
 <div class="page-head"><div><p class="eyebrow">CONTROLE DA PLATAFORMA</p><h1>Painel Master</h1><p>Gerencie empresas e acessos da plataforma.</p></div><span class="badge master">MASTER</span></div>
 <section class="stats"><article class="stat"><small>Empresas</small><strong>{{ total_empresas }}</strong></article><article class="stat"><small>Ativas</small><strong>{{ empresas_ativas }}</strong></article><article class="stat"><small>Usuários</small><strong>{{ total_usuarios }}</strong></article></section>
+<section class="panel" id="pdv-android">
+<div class="panel-head"><h2>ApPdv para Android</h2><p>Abertura de caixa e entrada de estoque pelo celular. Requer Android 8 ou superior.</p></div>
+<a class="primary" href="{% static 'downloads/ApPdv-Operacao-teste.apk' %}" download="ApPdv-Operacao-teste.apk">Baixar APK de teste</a>
+</section>
 <section class="panel" id="pdv-windows"><div class="panel-head"><h2>PDV para Windows</h2><p>Frente de caixa instalada no computador da loja. Versão atual: <b>{{ pdv.versao_atual }}</b> · mínima aceita: <b>{{ pdv.versao_minima }}</b>.</p></div>
 <div class="nav-links"><a class="primary" href="{{ pdv.instalador_url }}" rel="noopener">Baixar instalador (.exe)</a><a class="secondary" href="{{ pdv.portatil_url }}" rel="noopener">Baixar versão portátil (.zip, sem instalar)</a><a class="secondary" href="{{ pdv.releases_url }}" target="_blank" rel="noopener">Todas as versões</a></div>
 <ol class="hint"><li><b>Instalador:</b> execute o <code>ApPdv-Setup.exe</code> e siga os passos; cria atalho no menu Iniciar e o desinstalador no Windows.</li><li><b>Portátil:</b> extraia o .zip numa pasta (ex.: <code>C:\ApPdv</code>) e abra <code>ApPdv.exe</code>. Bom para testar ou para computadores sem permissão de instalação.</li><li>No primeiro acesso, informe o servidor <code>{{ request.scheme }}://{{ request.get_host }}</code> e o usuário e senha do operador.</li><li>Windows 10 ou 11 (64 bits). Se o Windows mostrar "O Windows protegeu o computador", clique em <i>Mais informações › Executar assim mesmo</i> (o instalador ainda não tem assinatura digital).</li></ol>
