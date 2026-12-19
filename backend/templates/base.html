@@ -59,7 +59,7 @@
 {% endif %}
 <main class="wrap">
 {% if master_na_empresa and empresa and not master_view %}<section class="messages"><div class="message info">Você está no painel de <b>{{ empresa.nome }}</b> como Master (acesso total, registrado na auditoria).</div></section>{% endif %}
-{% if aviso_cobranca and request.resolver_match.url_name != "empresa-assinatura" %}<section class="messages"><div class="message {% if aviso_cobranca.nivel == 'erro' %}error{% else %}info{% endif %}">{{ aviso_cobranca.texto }} {% if empresa and membro.papel != 'CAIXA' %}<a href="{% url 'empresa-assinatura' empresa.id %}">Ver assinatura e pagar</a>{% endif %}</div></section>{% endif %}
+{% if aviso_cobranca and request.resolver_match.url_name != "empresa-assinatura" %}<section class="messages"><div class="message {% if aviso_cobranca.nivel == 'erro' %}error{% elif aviso_cobranca.nivel == 'aviso' %}warning billing-notice{% else %}info{% endif %}" role="status">{{ aviso_cobranca.texto }} {% if empresa and membro.papel != 'CAIXA' %}<a href="{% url 'empresa-assinatura' empresa.id %}">Ver assinatura e pagar</a>{% elif aviso_cobranca.fatura %}Avise o administrador da empresa.{% endif %}</div></section>{% endif %}
 {% if messages %}<section class="messages">{% for message in messages %}<div class="message {{ message.tags }}">{{ message }}</div>{% endfor %}</section>{% endif %}
 {% block content %}{% endblock %}
 </main>

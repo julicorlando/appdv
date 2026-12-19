@@ -33,6 +33,7 @@ urlpatterns = [
     path("master/", web.master_dashboard, name="master"),
     path("master/cobranca/", cobranca_web.master_cobranca, name="master-cobranca"),
     path("master/cobranca/configuracao/", cobranca_web.master_configuracao, name="master-cobranca-config"),
+    path("master/cobranca/mercado-pago/testar/", cobranca_web.master_mp_testar, name="master-mp-testar"),
     path("master/cobranca/planos/", cobranca_web.master_plano, name="master-plano"),
     path("master/cobranca/cupons/", cobranca_web.master_cupom, name="master-cupom"),
     path("master/auditoria/", cobranca_web.master_auditoria, name="master-auditoria"),
