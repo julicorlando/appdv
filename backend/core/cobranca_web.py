@@ -42,8 +42,8 @@ class PlanoForm(forms.ModelForm):
 class ConfiguracaoForm(forms.ModelForm):
     class Meta:
         model = ConfiguracaoMaster
-        fields = ("dias_teste", "carencia_dias", "dias_antecedencia", "plano_padrao", "cadastro_aberto", "avisos_email",
-                  "aviso_dias_antes", "mp_access_token")
+        fields = ("dias_teste", "carencia_dias", "dias_antecedencia", "dias_aviso_painel", "plano_padrao", "cadastro_aberto",
+                  "avisos_email", "aviso_dias_antes", "mp_access_token")
         widgets = {"mp_access_token": forms.PasswordInput(render_value=False, attrs={"autocomplete": "off"})}
         help_texts = {"mp_access_token": "Access token de produção da SUA conta Mercado Pago (onde as mensalidades caem). "
                                          "Em branco mantém o atual; digite REMOVER para apagar."}
@@ -132,7 +132,21 @@ def master_cobranca(request):
         "cupons": Cupom.objects.all()[:50], "cupom_form": CupomForm(instance=cupom_editado), "cupom_editado": cupom_editado,
         "email_ok": bool(settings.EMAIL_HOST), "backup": _ultimo_backup(), "backup_s3": backup_s3.configurado(),
         "cadastro_url": request.build_absolute_uri(reverse("cadastro")),
+        "mp": cobranca.status_mercadopago(),
     })
+
+
+@login_required
+def master_mp_testar(request):
+    """Botão "Testar agora": refaz o teste de comunicação com o Mercado Pago na hora."""
+    _master(request)
+    if request.method == "POST":
+        status = cobranca.status_mercadopago(forcar=True)
+        if status["estado"] == "online":
+            messages.success(request, f"Mercado Pago online: conta {status.get('conta') or '—'} ({status.get('ambiente')}).")
+        else:
+            messages.error(request, status.get("mensagem") or "Mercado Pago sem comunicação.")
+    return redirect("master-cobranca")
 
 
 def _ultimo_backup():
@@ -411,6 +425,7 @@ def empresa_assinatura_verificar(request, empresa_id, fatura_id):
 @permission_classes([])
 def webhook(request):
     """Aviso do Mercado Pago (conta do master). Só dispara a consulta do pagamento com o token do master."""
+    cobranca.registrar_webhook()
     dados = request.data if isinstance(request.data, dict) else {}
     pagamento = str((dados.get("data") or {}).get("id") or request.query_params.get("data.id") or request.query_params.get("id") or "").strip()
     tipo = str(dados.get("type") or request.query_params.get("type") or request.query_params.get("topic") or "payment")

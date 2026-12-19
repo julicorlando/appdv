@@ -1,0 +1,10 @@
+{% load tz %}<section class="panel mp-panel"><div class="mp-status">
+<span class="mp-dot {% if mp.estado == 'online' %}online{% elif mp.estado == 'erro' %}erro{% endif %}">{% if mp.estado == 'online' %}Banco online{% elif mp.estado == 'erro' %}Banco com problema{% else %}Banco não configurado{% endif %}</span>
+<span>Mercado Pago{% if mp.conta %} · conta <b>{{ mp.conta }}</b>{% endif %}{% if mp.ambiente %} · {{ mp.ambiente }}{% endif %}</span>
+{% if mp.verificado_em %}<small>testado {{ mp.verificado_em|localtime|date:"d/m H:i" }}</small>{% endif %}
+{% if mp_testar %}<form method="post" action="{% url 'master-mp-testar' %}">{% csrf_token %}<button class="secondary" type="submit">Testar agora</button></form>{% else %}<a class="secondary" href="{% url 'master-cobranca' %}">Ver cobrança</a>{% endif %}
+</div>
+{% if mp.estado != 'online' %}<p class="hint"><b>{{ mp.mensagem }}</b>{% if mp.estado == 'sem_token' %} Cole o access token de produção em Regras e recebimento. Sem ele as faturas são geradas, mas as empresas não conseguem pagar online (você pode dar baixa manual).{% endif %}</p>{% endif %}
+{% if mp.estado == 'online' and mp.ambiente == 'teste' %}<p class="hint"><b>Atenção:</b> o token é de teste; pagamentos reais não serão recebidos. Use o access token de produção.</p>{% endif %}
+<p class="hint">Último aviso recebido do banco (webhook): {% if mp.ultimo_webhook %}<b>{{ mp.ultimo_webhook|localtime|date:"d/m/Y H:i" }}</b>{% else %}<b>nenhum ainda</b> — confira se o webhook está cadastrado no Mercado Pago{% endif %} · Último pagamento confirmado pelo banco: {% if mp.ultimo_pagamento %}<b>{{ mp.ultimo_pagamento|localtime|date:"d/m/Y H:i" }}</b>{% else %}nenhum ainda{% endif %}</p>
+</section>

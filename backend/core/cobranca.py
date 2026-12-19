@@ -8,7 +8,8 @@ Pagou, desbloqueia na hora. Isenção e valor especial ficam por empresa.
 A confirmação de pagamento sempre vem de consulta à API do Mercado Pago com o token do master;
 o corpo do webhook só indica qual pagamento consultar.
 """
-from datetime import date, timedelta
+import hashlib
+from datetime import date, datetime, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 
 from django.core.cache import cache
@@ -121,9 +122,11 @@ def processar_assinatura(assinatura, hoje=None, config=None):
         novo = Assinatura.Estado.TESTE
     else:
         if assinatura.plano or assinatura.valor_especial is not None:
-            # Gera a fatura do mês e, perto do fim do mês, já a do próximo.
+            # Gera a fatura do mês e, perto do fim do mês, já a do próximo. Nunca depois do início
+            # do aviso no painel/PDV, para o aviso sempre ter uma fatura para pagar.
+            antecedencia = max(config.dias_antecedencia, config.dias_aviso_painel)
             for comp in (competencia(hoje), _somar_meses(hoje, 1)):
-                if hoje >= vencimento(assinatura, comp) - timedelta(days=config.dias_antecedencia):
+                if hoje >= vencimento(assinatura, comp) - timedelta(days=antecedencia):
                     if not Fatura.objects.filter(empresa=assinatura.empresa, competencia=comp).exists():
                         gerar_fatura(assinatura, comp, hoje)
         Fatura.objects.filter(empresa=assinatura.empresa, estado=Fatura.Estado.ABERTA, vencimento__lt=hoje).update(
@@ -191,7 +194,7 @@ def aviso(empresa, hoje=None):
         assinatura = empresa.assinatura
     except Assinatura.DoesNotExist:
         return None
-    if assinatura.estado == Assinatura.Estado.TESTE and assinatura.teste_ate and (assinatura.teste_ate - hoje).days <= 5:
+    if assinatura.estado == Assinatura.Estado.TESTE and assinatura.teste_ate and 0 <= (assinatura.teste_ate - hoje).days <= 5:
         return {"nivel": "info", "texto": f"Seu teste grátis termina em {assinatura.teste_ate:%d/%m/%Y}."}
     fatura = Fatura.objects.filter(empresa=empresa, estado__in=(Fatura.Estado.ABERTA, Fatura.Estado.VENCIDA)).order_by("vencimento").first()
     if not fatura:
@@ -204,15 +207,101 @@ def aviso(empresa, hoje=None):
         limite = fatura.vencimento + timedelta(days=carencia)
         return {"nivel": "erro", "texto": f"Mensalidade de R$ {fatura.valor:.2f} vencida em {fatura.vencimento:%d/%m}. "
                                           f"O acesso será suspenso em {limite + timedelta(days=1):%d/%m/%Y}.", "fatura": fatura}
-    if (fatura.vencimento - hoje).days <= 5:
-        return {"nivel": "info", "texto": f"Mensalidade de R$ {fatura.valor:.2f} vence em {fatura.vencimento:%d/%m/%Y}.", "fatura": fatura}
+    dias = (fatura.vencimento - hoje).days
+    if dias <= ConfiguracaoMaster.atual().dias_aviso_painel:
+        quando = "vence hoje" if dias == 0 else ("vence amanhã" if dias == 1 else f"vence em {fatura.vencimento:%d/%m/%Y} ({dias} dias)")
+        if assinatura.recorrente:
+            texto = f"Mensalidade do ApPdv de R$ {_brl(fatura.valor)} {quando}; será cobrada no cartão cadastrado."
+        else:
+            texto = f"Pagamento necessário: mensalidade do ApPdv de R$ {_brl(fatura.valor)} {quando}."
+        return {"nivel": "aviso", "texto": texto, "fatura": fatura}
     return None
+
+
+def _brl(valor):
+    return f"{valor:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def aviso_api(empresa, hoje=None):
+    """O mesmo aviso do painel, em formato JSON para o PDV (sem o objeto da fatura)."""
+    dados = aviso(empresa, hoje)
+    if not dados:
+        return None
+    fatura = dados.get("fatura")
+    return {
+        "nivel": dados["nivel"], "texto": dados["texto"],
+        "fatura": fatura.pk if fatura else None,
+        "valor": str(fatura.valor) if fatura else None,
+        "vencimento": fatura.vencimento.isoformat() if fatura else None,
+    }
 
 
 # ------------------------------------------------------------------ pagamento
 
 def configurado():
     return bool(ConfiguracaoMaster.atual().mp_access_token)
+
+
+STATUS_VALIDADE = timedelta(minutes=10)
+
+
+def status_mercadopago(forcar=False):
+    """Testa o token do master na API do Mercado Pago (GET /users/me) e guarda o resultado.
+
+    Usa o último resultado se tiver menos de 10 minutos, para não chamar a API a cada página.
+    Devolve {"estado": "online"|"erro"|"sem_token", "mensagem", "conta", "ambiente", "verificado_em",
+    "ultimo_webhook", "ultimo_pagamento"}.
+    """
+    config = ConfiguracaoMaster.atual()
+    agora = timezone.now()
+    salvo = dict(config.mp_status or {})
+    if not config.mp_access_token:
+        salvo = {"estado": "sem_token", "mensagem": "Access token do Mercado Pago não configurado."}
+    else:
+        verificado = salvo.get("verificado_em")
+        try:
+            recente = verificado and agora - datetime.fromisoformat(verificado) < STATUS_VALIDADE
+        except (TypeError, ValueError):
+            recente = False
+        if forcar or not recente or salvo.get("token") != _impressao(config.mp_access_token):
+            salvo = _testar_token(config.mp_access_token)
+            salvo["verificado_em"] = agora.isoformat()
+            salvo["token"] = _impressao(config.mp_access_token)
+            ConfiguracaoMaster.objects.filter(pk=config.pk).update(mp_status=salvo)
+    ultimo = Fatura.objects.filter(estado=Fatura.Estado.PAGA).exclude(mp_payment_id="").order_by("-paga_em").first()
+    resultado = {k: v for k, v in salvo.items() if k != "token"}
+    if resultado.get("verificado_em"):
+        resultado["verificado_em"] = datetime.fromisoformat(resultado["verificado_em"])
+    resultado["ultimo_webhook"] = config.mp_ultimo_webhook
+    resultado["ultimo_pagamento"] = ultimo.paga_em if ultimo else None
+    return resultado
+
+
+def _impressao(token):
+    """Identifica o token sem guardá-lo (para refazer o teste quando o token muda)."""
+    return hashlib.sha256(token.encode()).hexdigest()[:16]
+
+
+def _testar_token(token):
+    ambiente = "teste" if token.startswith("TEST-") else "produção"
+    try:
+        status_http, resposta = integracoes_http.enviar("GET", f"{API}/users/me", token_bearer=token, timeout=10)
+    except integracoes_http.ErroIntegracao as erro:
+        return {"estado": "erro", "mensagem": f"Sem comunicação com o Mercado Pago: {erro}", "ambiente": ambiente}
+    if status_http in (401, 403):
+        return {"estado": "erro", "mensagem": "O Mercado Pago recusou o access token (inválido, revogado ou sem permissão).",
+                "ambiente": ambiente}
+    if status_http >= 400:
+        return {"estado": "erro", "mensagem": f"O Mercado Pago respondeu com erro {status_http}: {resposta.get('message', '')}".strip(),
+                "ambiente": ambiente}
+    conta = resposta.get("nickname") or resposta.get("email") or str(resposta.get("id") or "")
+    return {"estado": "online", "mensagem": "Comunicação com o Mercado Pago funcionando.", "conta": str(conta)[:120],
+            "ambiente": ambiente}
+
+
+def registrar_webhook():
+    """Marca a hora do último aviso recebido do Mercado Pago (prova de que o webhook chega)."""
+    ConfiguracaoMaster.objects.filter(pk=ConfiguracaoMaster.atual().pk).update(mp_ultimo_webhook=timezone.now())
 
 
 def link_pagamento(fatura, url_retorno, url_webhook):

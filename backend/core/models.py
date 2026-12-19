@@ -789,6 +789,11 @@ class ConfiguracaoMaster(models.Model):
     cadastro_aberto = models.BooleanField("Cadastro próprio aberto (página Comece grátis)", default=False)
     avisos_email = models.BooleanField("Enviar avisos de cobrança por e-mail", default=True)
     aviso_dias_antes = models.PositiveIntegerField("Avisar quantos dias antes do vencimento", default=3)
+    dias_aviso_painel = models.PositiveIntegerField(
+        "Mostrar o aviso de pagamento no painel e no PDV quantos dias antes do vencimento", default=10)
+    # Saúde da comunicação com o Mercado Pago (preenchido pelo sistema).
+    mp_status = models.JSONField(default=dict, blank=True, editable=False)
+    mp_ultimo_webhook = models.DateTimeField(null=True, blank=True, editable=False)
     atualizado_em = models.DateTimeField(auto_now=True)
 
     @classmethod

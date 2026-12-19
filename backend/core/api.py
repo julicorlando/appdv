@@ -778,7 +778,7 @@ class TerminalHeartbeatView(TenantAPIView):
         from . import cobranca
         cobranca.validar_terminal(empresa,name)
         TerminalPDV.objects.update_or_create(empresa=empresa,identificador=name,defaults={'operador':request.user,'pendentes':count,'erros':str(request.data.get('erros',''))[:2000],'versao':str(request.data.get('versao',''))[:20]})
-        return Response({'ok':True,**_versoes_pdv()})
+        return Response({'ok':True,**_versoes_pdv(),'aviso_cobranca':cobranca.aviso_api(empresa)})
 
 
 def _autenticar_gerente(request, empresa):

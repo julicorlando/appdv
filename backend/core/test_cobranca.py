@@ -169,10 +169,13 @@ class MasterTests(Base):
         self.assinatura.refresh_from_db()
         self.assertEqual((self.assinatura.estado, self.assinatura.motivo_isencao), ("ISENTA", "Parceiro"))
         self.client.post("/master/cobranca/configuracao/", {"dias_teste": "30", "carencia_dias": "7", "dias_antecedencia": "10", "aviso_dias_antes": "3",
+                                                            "dias_aviso_painel": "10",
                                                             "plano_padrao": self.plano.pk, "mp_access_token": "APP_USR-x"})
         config = ConfiguracaoMaster.atual()
         self.assertEqual((config.dias_teste, config.mp_access_token), (30, "APP_USR-x"))
-        self.assertNotContains(self.client.get("/master/cobranca/"), "APP_USR-x")
+        from unittest.mock import patch
+        with patch("core.integracoes_http.enviar", return_value=(401, {})):
+            self.assertNotContains(self.client.get("/master/cobranca/"), "APP_USR-x")
 
     def test_empresa_nao_acessa_master(self):
         self.client.force_login(self.dono)

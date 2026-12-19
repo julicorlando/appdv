@@ -30,6 +30,7 @@ from app.discounts import distribute_discount
 from app.customers import normalize_cpf
 from app import perifericos
 from app.assinatura import EstadoSuspensao, codigo_erro, mensagem_erro as mensagem_assinatura
+from app import avisos_cobranca
 
 
 def asset_path(name):
@@ -186,6 +187,7 @@ class PendingSyncWorker(QThread):
     connection = Signal(bool, str)
     auth_updated = Signal(str, str)
     account_notice = Signal(str, str)  # assinatura_suspensa | limite_caixas | "" (tudo certo)
+    billing_notice = Signal(object)  # aviso de pagamento da mensalidade (dict) ou None
 
     def __init__(self, api, rows, parent=None, store=None, tenant_id=None, operator=None):
         super().__init__(parent)
@@ -316,9 +318,11 @@ class PendingSyncWorker(QThread):
         try:
             if self.store is not None:
                 self._sync_catalog()
-            self.client.heartbeat(pending, '\n'.join(errors))
+            resposta = self.client.heartbeat(pending, '\n'.join(errors))
             self.connection.emit(True, '')
             self.account_notice.emit('', '')
+            if isinstance(resposta, dict):
+                self.billing_notice.emit(resposta.get('aviso_cobranca'))
         except (requests.ConnectionError, requests.Timeout):
             self.connection.emit(False, 'Sem conexão; nova tentativa automática.')
         except requests.RequestException as exc:
@@ -2047,6 +2051,7 @@ button {{ width:100%; padding:10px; margin:12px 0; }}
         self.sync_worker.connection.connect(connection)
         self.sync_worker.auth_updated.connect(auth)
         self.sync_worker.account_notice.connect(lambda kind, message: self.tenant_id == tenant and self._account_notice(kind, message))
+        self.sync_worker.billing_notice.connect(lambda aviso: self.tenant_id == tenant and self._billing_notice(aviso))
         self.sync_worker.finished.connect(lambda: self._update_connection_label())
         self.sync_worker.start()
 
@@ -2063,11 +2068,18 @@ button {{ width:100%; padding:10px; margin:12px 0; }}
             self.account_limit_message = message
         self._render_account_banner()
 
+    def _billing_notice(self, aviso):
+        """Aviso de pagamento vindo do servidor: aparece 10 dias antes do vencimento e some quando a fatura é paga."""
+        if self.tenant_id:
+            avisos_cobranca.salvar(self.settings, self.tenant_id, aviso)
+        self._render_account_banner()
+
     def _render_account_banner(self):
         if not hasattr(self, 'account_banner'):
             return
         restantes = self.suspensao.dias_restantes(self.tenant_id) if self.tenant_id else None
         limite = getattr(self, 'account_limit_message', '')
+        cobranca = avisos_cobranca.carregar(self.settings, self.tenant_id) if self.tenant_id else None
         if restantes is not None:
             if restantes <= 0:
                 texto = ("⛔ Assinatura do ApPdv suspensa por falta de pagamento: novas vendas estão bloqueadas. "
@@ -2080,6 +2092,13 @@ button {{ width:100%; padding:10px; margin:12px 0; }}
         elif limite:
             texto = "⚠ " + limite
             self.account_banner.setStyleSheet("background:#b26a00;color:white;font-weight:700;padding:8px 12px;border-radius:6px;")
+        elif cobranca:
+            texto = avisos_cobranca.texto_faixa(cobranca, self.tenant_role)
+            if cobranca.get('nivel') == 'erro':
+                self.account_banner.setStyleSheet("background:#c62828;color:white;font-weight:800;padding:8px 12px;border-radius:6px;")
+            else:
+                self.account_banner.setStyleSheet("background:#fff4d6;color:#6b4a00;border:1px solid #f1d58a;"
+                                                  "font-weight:700;padding:8px 12px;border-radius:6px;")
         else:
             self.account_banner.hide()
             return

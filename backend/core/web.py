@@ -60,6 +60,7 @@ def master_dashboard(request):
         empresas = empresas.filter(filtro)
     if status_empresa in ("ativa", "suspensa"):
         empresas = empresas.filter(ativa=status_empresa == "ativa")
+    from . import cobranca
     return render(request, "master_dashboard.html", {
         "empresas": empresas, "busca": busca, "status_empresa": status_empresa,
         "total_empresas": Empresa.objects.count(),
@@ -67,6 +68,7 @@ def master_dashboard(request):
         "total_usuarios": User.objects.filter(is_active=True).count(),
         "form": EmpresaForm(),
         "pdv": downloads_pdv(),
+        "mp": cobranca.status_mercadopago(),
     })
 
 

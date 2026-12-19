@@ -113,3 +113,15 @@ button,.primary,.secondary,.danger,.ghost{font-family:inherit;font-size:13px;fon
   border-radius: 8px;
   margin-bottom: 8px;
 }
+
+/* Aviso de pagamento da mensalidade (10 dias antes do vencimento) */
+.message.warning.billing-notice{background:#fff4d6;color:#6b4a00;border:1px solid #f1d58a;font-weight:600}
+.message.warning.billing-notice a{color:#14532d;font-weight:800}
+/* Status do Mercado Pago no Master */
+.mp-status{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px}
+.mp-dot{display:inline-flex;align-items:center;gap:8px;font-weight:800;font-size:15px}
+.mp-dot::before{content:"";width:12px;height:12px;border-radius:50%;background:#9aa5a0;box-shadow:0 0 0 4px #9aa5a033}
+.mp-dot.online::before{background:#1f9d55;box-shadow:0 0 0 4px #1f9d5533}
+.mp-dot.erro::before{background:#d93025;box-shadow:0 0 0 4px #d9302533}
+.mp-status small{color:var(--muted)}
+.mp-status form{margin-left:auto}

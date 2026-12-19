@@ -1,6 +1,7 @@
 {% extends "base.html" %}{% load static %}{% block title %}Painel Master · Armazém PDV{% endblock %}
 {% block content %}
 <div class="page-head"><div><p class="eyebrow">CONTROLE DA PLATAFORMA</p><h1>Painel Master</h1><p>Gerencie empresas e acessos da plataforma.</p></div><span class="badge master">MASTER</span></div>
+{% include "_mp_status.html" %}
 <section class="stats"><article class="stat"><small>Empresas</small><strong>{{ total_empresas }}</strong></article><article class="stat"><small>Ativas</small><strong>{{ empresas_ativas }}</strong></article><article class="stat"><small>Usuários</small><strong>{{ total_usuarios }}</strong></article></section>
 <section class="panel" id="pdv-android">
 <div class="panel-head"><h2>ApPdv para Android</h2><p>Abertura de caixa e entrada de estoque pelo celular. Requer Android 8 ou superior.</p></div>
